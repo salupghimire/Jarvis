@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JARVIS</title>
+<style>
+:root{--bg:#06121c;--panel:#0a1d2c;--line:#16405a;--ice:#6fd8ff;--text:#d7ecf7;--dim:#7fa3b8;--amber:#ffb547;--bad:#ff7a7a;--good:#7be3b0}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:radial-gradient(1200px 600px at 50% -10%,#0d3550 0,var(--bg) 60%);color:var(--text);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+.app{display:grid;grid-template-columns:250px 1fr 330px;gap:12px;height:100%;padding:12px}
+.col{display:flex;flex-direction:column;gap:12px;min-height:0}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px;min-height:0}
+.panel h2{margin:0 0 8px;font-size:14px;font-weight:600;color:var(--ice);letter-spacing:.02em}
+.grow{flex:1;overflow:auto}
+.hero{display:flex;align-items:center;gap:16px}
+.orb{flex:none;width:92px;height:92px;border-radius:50%;background:radial-gradient(circle,var(--bg) 52%,transparent 54%),conic-gradient(var(--ice),transparent 25%,var(--ice) 50%,transparent 75%,var(--ice));animation:spin 16s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes beat{from{transform:scale(.94)}to{transform:scale(1.06)}}
+[data-state=thinking] .orb{animation-duration:2s}
+[data-state=listening] .orb{box-shadow:0 0 0 7px #6fd8ff22,0 0 36px #6fd8ff66}
+[data-state=speaking] .orb{animation:beat .5s ease-in-out infinite alternate}
+.hero b{font-size:24px;font-weight:300;letter-spacing:.12em}
+#statetext{color:var(--dim);font-size:13px}
+.bar{height:6px;background:#0d2a3d;border-radius:3px;margin:4px 0 10px}
+.bar i{display:block;height:100%;width:0;background:var(--ice);border-radius:3px;transition:width .6s}
+.row{display:flex;justify-content:space-between;font-size:13px;color:var(--dim)}
+#chat{display:flex;flex-direction:column;gap:10px}
+.msg{max-width:88%;padding:8px 12px;border-radius:6px;white-space:pre-wrap;word-wrap:break-word}
+.msg.me{align-self:flex-end;background:#12405c}
+.msg.ai{align-self:flex-start;background:#0d2a3d;border:1px solid var(--line)}
+.msg.err{align-self:flex-start;color:var(--bad);border:1px solid var(--bad)}
+.inputrow{display:flex;gap:8px;margin-top:10px}
+input[type=text]{flex:1;background:#08202f;border:1px solid var(--line);color:var(--text);padding:10px;border-radius:6px;font:inherit}
+button{background:#0d2a3d;border:1px solid var(--line);color:var(--text);padding:8px 12px;border-radius:6px;font:inherit;cursor:pointer}
+button:hover{border-color:var(--ice)}
+button.on{background:var(--ice);color:#04202f}
+:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.act{font-size:13px;padding:6px 0;border-bottom:1px solid #123347}
+.act.ok{color:var(--good)}.act.fail{color:var(--bad)}.act small{display:block;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.approval{border:1px solid var(--amber);border-radius:6px;padding:10px;margin-bottom:10px;background:#2a1f08}
+.approval pre{margin:6px 0;white-space:pre-wrap;word-break:break-all;font-size:12px;max-height:140px;overflow:auto}
+.approval button.go{background:var(--amber);color:#2a1f08;border-color:var(--amber)}
+.mem{font-size:13px;padding:6px 0;border-bottom:1px solid #123347;display:flex;gap:8px;justify-content:space-between}
+.mem span{color:var(--dim)}
+.mem button{padding:2px 8px;flex:none}
+.tool{font-size:13px;color:var(--dim)}
+.empty{color:var(--dim);font-size:13px}
+@media(max-width:1000px){.app{grid-template-columns:1fr;height:auto}.grow{max-height:320px}}
+@media(prefers-reduced-motion:reduce){.orb{animation:none!important}}
+</style>
+</head>
+<body data-state="idle">
+<div class="app">
+  <div class="col">
+    <div class="panel hero"><div class="orb" aria-hidden="true"></div><div><b>JARVIS</b><div id="statetext">Idle</div></div></div>
+    <div class="panel">
+      <h2>System</h2>
+      <div class="row"><span>CPU</span><span id="cpu">-</span></div><div class="bar"><i id="cpub"></i></div>
+      <div class="row"><span>Memory</span><span id="mem">-</span></div><div class="bar"><i id="memb"></i></div>
+      <div class="row"><span>Disk</span><span id="disk">-</span></div><div class="bar"><i id="diskb"></i></div>
+    </div>
+    <div class="panel grow"><h2>Tools</h2><div id="tools"></div></div>
+  </div>
+
+  <div class="col">
+    <div class="panel grow" id="chatbox"><div id="chat"><div class="empty" id="hello">Say or type what you want done. Sensitive actions will ask you first.</div></div></div>
+    <div class="panel">
+      <div class="inputrow">
+        <input id="in" type="text" placeholder="Ask JARVIS anything" autocomplete="off" aria-label="Message">
+        <button id="send">Send</button>
+      </div>
+      <div class="inputrow">
+        <button id="mic">Voice off</button>
+        <button id="shot">Attach screen</button>
+        <button id="stop">Stop</button>
+        <span id="chip" class="empty" style="align-self:center"></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <div id="approvals"></div>
+    <div class="panel grow"><h2>Activity</h2><div id="acts"><div class="empty">No tasks yet.</div></div></div>
+    <div class="panel grow"><h2>Memory</h2><div id="mems"></div></div>
+  </div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const ws=new WebSocket(`ws://${location.host}/ws`);
+let busy=false,speaking=0,voiceOn=false,image=null,rec=null;
+
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
+function setState(){const s=busy?"thinking":speaking?"speaking":voiceOn?"listening":"idle";
+  document.body.dataset.state=s;$("statetext").textContent={idle:"Idle",thinking:"Working",speaking:"Speaking",listening:"Listening"}[s]}
+function bubble(text,cls){const h=$("hello");if(h)h.remove();const b=el("div","msg "+cls,text);$("chat").append(b);$("chatbox").scrollTop=1e9}
+
+function speak(t){
+  const clean=t.replace(/```[\s\S]*?```/g," code omitted ").replace(/[*_`#>]/g,"").trim();
+  if(!clean||!window.speechSynthesis)return;
+  const u=new SpeechSynthesisUtterance(clean);
+  const v=speechSynthesis.getVoices().find(v=>/Daniel|UK English Male/i.test(v.name));
+  if(v)u.voice=v;u.rate=1.05;
+  u.onstart=()=>{speaking++;setState()};
+  u.onend=u.onerror=()=>{speaking=Math.max(0,speaking-1);setState()};
+  speechSynthesis.speak(u);
+}
+function send(text){
+  text=text.trim();if(!text||ws.readyState!==1)return;
+  speechSynthesis.cancel();bubble(text,"me");
+  ws.send(JSON.stringify({type:"user",text,image}));
+  image=null;$("chip").textContent="";
+}
+$("send").onclick=()=>{send($("in").value);$("in").value=""};
+$("in").onkeydown=e=>{if(e.key==="Enter"){send($("in").value);$("in").value=""}};
+$("stop").onclick=()=>{speechSynthesis.cancel();ws.send(JSON.stringify({type:"stop"}))};
+
+$("mic").onclick=()=>{
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){bubble("Voice input needs Chrome or Edge. Typing still works.","err");return}
+  voiceOn=!voiceOn;$("mic").textContent=voiceOn?"Voice on":"Voice off";$("mic").classList.toggle("on",voiceOn);
+  if(!voiceOn){rec&&rec.stop();setState();return}
+  rec=new SR();rec.lang="en-US";rec.continuous=true;rec.interimResults=false;
+  rec.onspeechstart=()=>speechSynthesis.cancel();           // talking over JARVIS interrupts it
+  rec.onresult=e=>{const r=e.results[e.results.length-1];if(r.isFinal)send(r[0].transcript)};
+  rec.onend=()=>{if(voiceOn)try{rec.start()}catch{}};
+  rec.start();setState();
+};
+
+$("shot").onclick=async()=>{
+  try{
+    const s=await navigator.mediaDevices.getDisplayMedia({video:true});
+    const v=document.createElement("video");v.srcObject=s;await v.play();
+    const c=document.createElement("canvas");const k=Math.min(1,1400/v.videoWidth);
+    c.width=v.videoWidth*k;c.height=v.videoHeight*k;c.getContext("2d").drawImage(v,0,0,c.width,c.height);
+    s.getTracks().forEach(t=>t.stop());
+    image=c.toDataURL("image/jpeg",.7).split(",")[1];$("chip").textContent="Screen attached to your next message";
+  }catch{$("chip").textContent="Screen capture cancelled"}
+};
+
+function addAct(text,detail,cls){const a=$("acts");const e=a.querySelector(".empty");if(e)e.remove();
+  const d=el("div","act "+(cls||""),text);if(detail)d.append(el("small","",detail));a.prepend(d);return d}
+function approval(m){
+  const box=el("div","approval");box.append(el("div","","JARVIS wants to use "+m.tool),el("pre","",m.preview||JSON.stringify(m.input,null,2)));
+  const done=ok=>{ws.send(JSON.stringify({type:"approval",id:m.id,ok}));box.remove()};
+  const a=el("button","go","Allow"),d=el("button","","Deny");a.onclick=()=>done(true);d.onclick=()=>done(false);
+  box.append(a," ",d);$("approvals").append(box);
+}
+ws.onmessage=ev=>{
+  const m=JSON.parse(ev.data);
+  if(m.type==="stats"){for(const k of["cpu","mem","disk"]){$(k).textContent=Math.round(m[k])+"%";$(k+"b").style.width=m[k]+"%"}}
+  else if(m.type==="status"){busy=m.state==="thinking";setState()}
+  else if(m.type==="assistant"){bubble(m.text,"ai");speak(m.text)}
+  else if(m.type==="error"){bubble(m.text,"err")}
+  else if(m.type==="approval"){approval(m)}
+  else if(m.type==="tool_start"){addAct("Running "+m.name,JSON.stringify(m.input).slice(0,120))}
+  else if(m.type==="tool_result"){addAct((m.ok?"Done: ":"Failed: ")+m.name,m.output.slice(0,160),m.ok?"ok":"fail");if(/remember|forget/.test(m.name))loadMem()}
+};
+ws.onclose=()=>bubble("Connection lost. Restart JARVIS and refresh this page.","err");
+
+async function loadMem(){
+  const list=await (await fetch("/api/memories")).json();const box=$("mems");box.textContent="";
+  if(!list.length)box.append(el("div","empty","Nothing stored yet. Ask JARVIS to remember something."));
+  for(const m of list){const r=el("div","mem");const t=el("div");t.append(el("b","",m.topic+": "),el("span","",m.content));
+    const b=el("button","","Delete");b.onclick=async()=>{await fetch("/api/memories/"+m.id,{method:"DELETE"});loadMem()};r.append(t,b);box.append(r)}
+}
+async function loadTools(){
+  for(const t of await (await fetch("/api/tools")).json()){
+    const d=el("div","tool",t.name+(t.asks?" (asks first)":""));d.title=t.description;$("tools").append(d)}
+}
+loadMem();loadTools();
+</script>
+</body>
+</html>
