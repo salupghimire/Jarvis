@@ -82,8 +82,8 @@ def test_openai_brain_tool_loop():
     import asyncio, json, sys, types
     sys.modules.setdefault("anthropic", types.ModuleType("anthropic"))
     fake_openai = types.ModuleType("openai")
-    class RateLimitError(Exception): pass
-    fake_openai.RateLimitError = RateLimitError
+    for n in ("RateLimitError", "APITimeoutError", "NotFoundError"):
+        setattr(fake_openai, n, type(n, (Exception,), {}))
     sys.modules["openai"] = fake_openai
     from types import SimpleNamespace as NS
     from jarvis.brain_openai import OpenAIBrain
@@ -109,6 +109,7 @@ def test_openai_brain_tool_loop():
 
     b = OpenAIBrain.__new__(OpenAIBrain)
     b.emit, b.approve, b.client, b.history = emit, approve, Fake(), []
+    b.models, b.cool, b.current = ["m1"], {}, "m1"
     asyncio.run(b.chat("what is in my workspace?"))
     assert [m["role"] for m in b.history] == ["user", "assistant", "tool", "assistant"]
     assert "tool_start" in events and "assistant" in events
@@ -140,9 +141,41 @@ def test_rate_limit_retry(monkeypatch=None):
         try:
             b = OpenAIBrain.__new__(OpenAIBrain)
             b.emit, b.client, b.history = emit, Fake(), []
+            b.models, b.cool, b.current = ["m1"], {}, "m1"
             await b.chat("hi")
         finally:
             asyncio.sleep = real
 
     asyncio.run(run())
     assert state["n"] == 2 and any(e.get("name") == "waiting for rate limit" for e in events)
+
+
+def test_model_fallback_switches_on_rate_limit():
+    import asyncio, sys
+    from types import SimpleNamespace as NS
+    from jarvis.brain_openai import OpenAIBrain
+    RateLimitError = sys.modules["openai"].RateLimitError
+    used = []
+
+    class Fake:
+        class chat:
+            class completions:
+                @staticmethod
+                async def create(model, **kw):
+                    used.append(model)
+                    if model == "m1":
+                        raise RateLimitError("429")
+                    return NS(choices=[NS(message=NS(content="ok", tool_calls=None), finish_reason="stop")])
+
+    events = []
+
+    async def emit(e): events.append(e)
+
+    b = OpenAIBrain.__new__(OpenAIBrain)
+    b.emit, b.client, b.history = emit, Fake(), []
+    b.models, b.cool, b.current = ["m1", "m2"], {}, "m1"
+    asyncio.run(b.chat("hi"))
+    assert used == ["m1", "m2"] and b.current == "m2"
+    assert any(e.get("name") == "switched model" for e in events)
+    asyncio.run(b.chat("again"))  # m1 is cooling down, so it is not retried first
+    assert used[-1] == "m2" and used.count("m1") == 1

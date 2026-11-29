@@ -8,6 +8,7 @@ load_dotenv(ROOT / ".env")
 PROVIDER = os.getenv("JARVIS_PROVIDER", "anthropic")  # "anthropic" or "openai" (any OpenAI-compatible API)
 LLM_BASE_URL = os.getenv("LLM_BASE_URL", "")
 LLM_API_KEY = os.getenv("LLM_API_KEY", "")
+FALLBACK_MODELS = [m.strip() for m in os.getenv("JARVIS_FALLBACK_MODELS", "").split(",") if m.strip()]
 MODEL = os.getenv("JARVIS_MODEL", "claude-sonnet-5-5" if PROVIDER == "anthropic" else "gemini-2.5-flash")
 PORT = int(os.getenv("JARVIS_PORT", "8765"))
 USER_NAME = "Salup Ghimire"

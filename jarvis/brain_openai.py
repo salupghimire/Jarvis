@@ -1,6 +1,7 @@
 """Same agent, any OpenAI-compatible API: Google Gemini (free tier), Groq, OpenRouter, Ollama (local, free)."""
 import asyncio
 import json
+import time
 
 from . import config
 from .brain import Brain
@@ -12,8 +13,11 @@ class OpenAIBrain(Brain):
         from openai import AsyncOpenAI
         self.emit, self.approve = emit, approve
         self.client = AsyncOpenAI(base_url=config.LLM_BASE_URL or None, api_key=config.LLM_API_KEY or "none",
-                                  timeout=60, max_retries=1)
+                                  timeout=60, max_retries=0)  # we handle retries/switching ourselves
         self.history: list = []
+        self.models = list(dict.fromkeys([config.MODEL, *config.FALLBACK_MODELS]))
+        self.cool: dict = {}  # model -> time when it may be tried again
+        self.current = self.models[0]
 
     def _prune(self):
         for m in self.history:  # screenshots are only kept for the turn they were sent in
@@ -26,17 +30,31 @@ class OpenAIBrain(Brain):
             self.history = h
 
     async def _create(self, **kw):
-        """Free tiers rate-limit often: wait and retry instead of failing the whole task."""
-        from openai import RateLimitError
-        for attempt in range(3):
-            try:
-                return await self.client.chat.completions.create(**kw)
-            except RateLimitError:
-                if attempt == 2:
-                    raise
-                wait = 25 * (attempt + 1)
-                await self.emit({"type": "tool_start", "name": "waiting for rate limit", "input": {"seconds": wait}})
-                await asyncio.sleep(wait)
+        """Try models in order. A model that is rate limited, times out or is not found is skipped
+        for a while. If every model is unavailable, wait, then try them all again."""
+        from openai import APITimeoutError, NotFoundError, RateLimitError
+        last = None
+        for rnd in range(3):
+            for m in [x for x in self.models if self.cool.get(x, 0) <= time.time()]:
+                try:
+                    r = await self.client.chat.completions.create(model=m, **kw)
+                except (RateLimitError, APITimeoutError, NotFoundError) as e:
+                    last = e
+                    reason = {"RateLimitError": "rate limit", "APITimeoutError": "timeout"}.get(type(e).__name__, "not found")
+                    self.cool[m] = time.time() + (300 if reason != "rate limit" else 60)
+                    if len(self.models) > 1:
+                        await self.emit({"type": "tool_start", "name": f"{m} unavailable ({reason})", "input": {}})
+                    continue
+                if m != self.current:
+                    await self.emit({"type": "tool_start", "name": "switched model", "input": {"to": m}})
+                    self.current = m
+                return r
+            if rnd == 2:
+                raise last
+            wait = 25 * (rnd + 1)
+            await self.emit({"type": "tool_start", "name": "waiting for rate limit", "input": {"seconds": wait}})
+            await asyncio.sleep(wait)
+            self.cool.clear()
 
     async def chat(self, text, image=None):
         self._prune()
@@ -51,7 +69,7 @@ class OpenAIBrain(Brain):
             for _ in range(config.MAX_STEPS):
                 await self.emit({"type": "status", "state": "thinking"})
                 r = await self._create(
-                    model=config.MODEL, tools=tools,
+                    tools=tools,
                     messages=[{"role": "system", "content": self.system()}] + self.history)
                 m = r.choices[0].message
                 msg = {"role": "assistant"}

@@ -1,4 +1,14 @@
+# secrets: never commit these
 .env
+.env.*
+!.env.example
+
+# local data and environments
 data/
-__pycache__/
 .venv/
+__pycache__/
+.pytest_cache/
+
+# files JARVIS creates while working
+workspace/*
+!workspace/.gitkeep
